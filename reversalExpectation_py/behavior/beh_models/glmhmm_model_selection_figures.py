@@ -80,7 +80,7 @@ def fmt_p(p):
 
 
 def panel_label(ax, letter):
-    ax.text(-0.16, 1.06, letter, transform=ax.transAxes, fontsize=12,
+    ax.text(-0.16, 1.06, letter, transform=ax.transAxes, fontsize="x-large",
             fontweight="bold", va="bottom")
 
 
@@ -91,7 +91,8 @@ def jitter(n, width=0.12, seed=0):
 # ---------------------------------------------------------------------------
 # Figure 1: K selection
 # ---------------------------------------------------------------------------
-def figure_kselection(ksel_dir: Path, out_dir: Path):
+def figure_kselection(ksel_dir: Path, out_dir: Path, formats=("png", "pdf"),
+                      name="fig_kselection", figsize=(10.5, 3.3)):
     ck = pd.read_csv(ksel_dir / "checkpoint.csv")
     per_fold = pd.read_csv(ksel_dir / "cv_per_fold.csv")
 
@@ -101,7 +102,7 @@ def figure_kselection(ksel_dir: Path, out_dir: Path):
     pf = per_fold.pivot(index="fold", columns="K", values="ll_per_trial")
     Ks = sorted(pf.columns)
 
-    fig, axes = plt.subplots(1, 3, figsize=(10.5, 3.3),
+    fig, axes = plt.subplots(1, 3, figsize=figsize,
                              gridspec_kw={"width_ratios": [1.2, 1.2, 0.9]})
 
     # ---- A: gain over K = 1 -----------------------------------------------------
@@ -117,8 +118,8 @@ def figure_kselection(ksel_dir: Path, out_dir: Path):
     ax.set_xlabel("Number of states K")
     ax.set_ylabel("Held-out LL gain over K = 1\n(nats / trial)")
     ax.set_title("Held-out likelihood")
-    ax.text(0.97, 0.05, "grey: individual mice (n = 31)\nblack: mean ± SEM over 5 folds",
-            transform=ax.transAxes, ha="right", va="bottom", fontsize=7.5, color=MUTED)
+    ax.text(0.04, 0.98, "grey: individual mice (n = 31)\nblack: mean ± SEM over 5 folds",
+            transform=ax.transAxes, ha="left", va="top", fontsize="small", color=MUTED)
     panel_label(ax, "A")
 
     # ---- B: incremental gain K vs K - 1 ----------------------------------------
@@ -134,7 +135,7 @@ def figure_kselection(ksel_dir: Path, out_dir: Path):
                     color=INK, marker="_", ms=22, mew=2, capsize=0, lw=1.5, zorder=3)
         n_up = int((d_a > 0).sum())
         ax.text(i, max(d_a.max(), 0) + 0.004, f"{n_up}/{len(d_a)} mice\n{fmt_p(wilcoxon(d_a).pvalue)}",
-                ha="center", va="bottom", fontsize=7.5, color=MUTED)
+                ha="center", va="bottom", fontsize="small", color=MUTED)
         labels.append(f"{K - 1}→{K}")
     ax.axhline(0, color=MUTED, lw=0.8, ls="--", zorder=0)
     ax.set_xticks(range(len(labels)), labels)
@@ -153,7 +154,7 @@ def figure_kselection(ksel_dir: Path, out_dir: Path):
         col = HIGHLIGHT if K == 2 else OTHER
         ax.bar(i, f.mean(), width=0.6, color=col, alpha=0.85, zorder=1)
         ax.scatter(i + jitter(len(f), 0.15, seed=K), f, s=14, color=INK, zorder=2, lw=0)
-        ax.text(i, f.mean() + 0.03, f"{f.mean():.0%}", ha="center", fontsize=8)
+        ax.text(i, 0.03, f"{f.mean():.0%}", ha="center", va="bottom", fontsize="small", color="white")
     ax.set_xticks(range(3), ["2", "3", "4"])
     ax.set_ylim(0, 1.12)
     ax.set_yticks([0, 0.5, 1], ["0%", "50%", "100%"])
@@ -163,15 +164,16 @@ def figure_kselection(ksel_dir: Path, out_dir: Path):
     panel_label(ax, "C")
 
     fig.tight_layout(w_pad=2.5)
-    for ext in ("png", "pdf"):
-        fig.savefig(out_dir / f"fig_kselection.{ext}")
+    for ext in formats:
+        fig.savefig(out_dir / f"{name}.{ext}")
     plt.close(fig)
 
 
 # ---------------------------------------------------------------------------
 # Figure 2: GLM versions (lapse vs. strategy)
 # ---------------------------------------------------------------------------
-def figure_glm_versions(lapse_dir: Path, out_dir: Path):
+def figure_glm_versions(lapse_dir: Path, out_dir: Path, formats=("png", "pdf"),
+                        name="fig_glm_versions", figsize=(10.5, 3.4)):
     pa = pd.read_csv(lapse_dir / "cv_per_animal.csv").pivot(
         index="animal", columns="model", values="ll_per_trial")
     pf = pd.read_csv(lapse_dir / "cv_per_fold.csv").pivot(
@@ -181,7 +183,7 @@ def figure_glm_versions(lapse_dir: Path, out_dir: Path):
     d_a = pa.sub(pa[ref], axis=0)
     d_f = pf.sub(pf[ref], axis=0)
 
-    fig, axes = plt.subplots(1, 2, figsize=(10.5, 3.4),
+    fig, axes = plt.subplots(1, 2, figsize=figsize,
                              gridspec_kw={"width_ratios": [1.7, 1]})
 
     # ---- A: all models relative to the GLM-HMM ---------------------------------
@@ -196,14 +198,14 @@ def figure_glm_versions(lapse_dir: Path, out_dir: Path):
         if mdl != ref:
             n_worse = int((d_a[mdl] < 0).sum())
             ax.text(0.004, y, f"{mu:+.4f}   {n_worse}/{len(d_a)} worse",
-                    va="center", fontsize=7.5, color=MUTED)
+                    va="center", fontsize="small", color=MUTED)
     ax.axvline(0, color=HIGHLIGHT, lw=1, ls="--", zorder=0)
     ax.set_yticks(range(len(models)), [MODEL_LABELS[m] for m in models])
     ax.set_xlim(right=0.035)
     ax.set_xlabel("Held-out LL relative to GLM-HMM (nats / trial)")
     ax.set_title("Lapse models vs. GLM-HMM")
     ax.text(0.0, -0.3, "(n) = free parameters. Dots: mice; bars: mean ± SEM over 5 folds.",
-            transform=ax.transAxes, fontsize=7.5, color=MUTED)
+            transform=ax.transAxes, fontsize="small", color=MUTED)
     panel_label(ax, "A")
 
     # ---- B: closest competitor, per animal -------------------------------------
@@ -222,13 +224,13 @@ def figure_glm_versions(lapse_dir: Path, out_dir: Path):
     p = wilcoxon(yv - x).pvalue
     n_better = int((diff < 0).sum())
     ax.set_title("Closest competitor")
-    ax.text(0.03, 0.97, f"GLM-HMM better in {n_better}/{len(diff)} mice\nWilcoxon {fmt_p(p)}",
-            transform=ax.transAxes, va="top", fontsize=8, color=INK)
+    ax.text(0.03, 0.97, f"GLM-HMM better\nin {n_better}/{len(diff)} mice\nWilcoxon {fmt_p(p)}",
+            transform=ax.transAxes, va="top", fontsize="small", color=INK)
     panel_label(ax, "B")
 
     fig.tight_layout(w_pad=2.5)
-    for ext in ("png", "pdf"):
-        fig.savefig(out_dir / f"fig_glm_versions.{ext}")
+    for ext in formats:
+        fig.savefig(out_dir / f"{name}.{ext}")
     plt.close(fig)
 
 
