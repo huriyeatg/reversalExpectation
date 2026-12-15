@@ -37,7 +37,8 @@ KIND = {"wsls": 0, "q": 1, "belief": 2, "r3": 3}
 
 
 @njit(cache=True)
-def _sim_session(kind, x, forget, use_ck, bilateral, vhr, miss, lrand, seed, first_rule):
+def _sim_session(kind, x, forget, use_ck, bilateral, vhr, miss, lrand, seed, first_rule,
+                 drive=False):
     """Simulate one session. x: parameter vector; miss: (n,) bool; lrand:
     samples of L_Random to draw from. Returns c, r, rule(1 = left high),
     tau, block_idx, ttc_per_trial."""
@@ -61,6 +62,7 @@ def _sim_session(kind, x, forget, use_ck, bilateral, vhr, miss, lrand, seed, fir
     p0 = p1 = 0.5                            # belief over left = (0.1, 0.7)
     mu_l = 0.4
     mu_r = 0.4
+    last = 0.0                               # last non-missed choice (elapsed-time drive)
     for t in range(n):
         rule[t] = cur_rule
         blk[t] = b
@@ -106,6 +108,13 @@ def _sim_session(kind, x, forget, use_ck, bilateral, vhr, miss, lrand, seed, fir
                 bck = x[3] if use_ck else 0.0
             Vr = beta * mu_r + bck * ckr
             Vl = beta * mu_l + bck * ckl
+            if drive:                        # V_last -= kappa_side * tau
+                kL = x[6] if bilateral else x[4]
+                kR = x[7] if bilateral else x[4]
+                if last == 1.0:
+                    Vr -= kR * tau[t]
+                elif last == -1.0:
+                    Vl -= kL * tau[t]
             pr = 1.0 / (1.0 + np.exp(Vl - Vr))
         # ---------------- act
         if not miss[t]:
@@ -119,6 +128,8 @@ def _sim_session(kind, x, forget, use_ck, bilateral, vhr, miss, lrand, seed, fir
                     crit_met = True
                     since_crit = -1          # the criterion trial itself has tau 0
                     L = lrand[np.random.randint(len(lrand))]
+        if not np.isnan(c[t]):
+            last = c[t]
         # ---------------- task clock (counts every trial, missed or not)
         switch_now = False
         if crit_met:
@@ -214,7 +225,8 @@ def simulate_session(model, params, miss, lrand, seed, first_rule=1):
     c, r, rule, tau, blk = _sim_session(
         KIND[m.kind], np.asarray(params, float), int(o.get("forget", 0)),
         bool(o.get("ck", False)), bool(o.get("bilateral", False)), bool(o.get("vhr", False)),
-        np.asarray(miss, np.bool_), np.asarray(lrand, np.int64), int(seed), int(first_rule))
+        np.asarray(miss, np.bool_), np.asarray(lrand, np.int64), int(seed), int(first_rule),
+        bool(o.get("drive", False)))
     return {"c": c, "r": r, "rule": rule, "tau": tau, "block_idx": blk}
 
 

@@ -124,6 +124,20 @@ MODELS = {
         [-2.2, -2.2, 0.1, 0.1, 0.2, 0.2, 5, 3], "belief",
         {"ck": True, "bilateral": True, "mu1_defined": False, "exact_right_update": True,
          "vhr": True}),
+    # --- elapsed-time drive: belief-CK plus a push away from the last choice that
+    # grows with time since criterion (V_last -= kappa * tau); kappa = 0 gives
+    # belief_CK_exact / belief_CK_bilateral exactly. kappa can be negative.
+    "belief_CK_tau": Model("belief_CK_tau", ["H", "beta", "alpha_ck", "beta_ck", "kappa"],
+                           [0, 0, 0, 0, -0.5], [1, 100, 1, 100, 0.5], [0.3, 5, 0.2, 3, 0.0],
+                           "belief", {"ck": True, "bilateral": False, "mu1_defined": False,
+                                      "exact_right_update": True, "drive": True}),
+    "belief_CK_tau_bilateral": Model(
+        "belief_CK_tau_bilateral", ["H_left", "H_right", "alpha_ck_left", "alpha_ck_right",
+                                    "beta", "beta_ck", "kappa_left", "kappa_right"],
+        [0, 0, 0, 0, 0, 0, -0.5, -0.5], [1, 1, 1, 1, 100, 100, 0.5, 0.5],
+        [0.3, 0.3, 0.2, 0.2, 5, 3, 0.0, 0.0], "belief",
+        {"ck": True, "bilateral": True, "mu1_defined": False, "exact_right_update": True,
+         "drive": True}),
     # --- reviewer 3 non-anticipating choice-history agent: repeat the previous
     # choice with p_repeat; otherwise win-stay with p_ws after a reward /
     # lose-shift with p_ls after an omission; otherwise choose at random.
@@ -287,12 +301,17 @@ def _q_kernel(alpha, lam, beta, a_ck, b_ck, forget, use_ck, c, r, is_start):
 
 @njit(cache=True)
 def _belief_kernel(HLs, HRs, aL, aR, beta, b_ck, use_ck, mu1_defined, exact_right,
-                   c, r, is_start):
+                   c, r, is_start, kL=0.0, kR=0.0, tau=np.zeros(1)):
     """Generic belief model. p = [P(left = 0.1), P(left = 0.7)] over the two
     states ps = [0.1, 0.7]. HLs[k] / HRs[k] = hazard of the transition at the end
     of trial k after a left / right choice (constant for the eLife models, equal
     for the unilateral ones, H(tau[k+1]) for the variable-hazard models); the
-    choice kernel learning rate may also depend on the side chosen."""
+    choice kernel learning rate may also depend on the side chosen.
+    Elapsed-time drive (belief_CK_tau models): before the choice on trial k the
+    value of the side chosen last is lowered by kappa * tau[k] (kL if that side
+    was left, kR if right); kL = kR = 0 leaves every other model unchanged."""
+    use_drive = (kL != 0.0) or (kR != 0.0)
+    last = 0.0                                        # last non-missed choice
     n = len(c)
     ll = np.full(n, np.nan)
     ps0, ps1 = 0.1, 0.7
@@ -305,6 +324,7 @@ def _belief_kernel(HLs, HRs, aL, aR, beta, b_ck, use_ck, mu1_defined, exact_righ
         if is_start[k]:
             p0, p1 = pr0, pr1
             ckr = ckl = 0.0
+            last = 0.0
             if mu1_defined:
                 mu_l[k] = ps0 * pr0 + ps1 * pr1
                 mu_r[k] = ps0 * pr0 + ps1 * pr1
@@ -313,6 +333,11 @@ def _belief_kernel(HLs, HRs, aL, aR, beta, b_ck, use_ck, mu1_defined, exact_righ
                 mu_r[k] = np.nan
         Vr = beta * mu_r[k] + (b_ck * ckr if use_ck else 0.0)
         Vl = beta * mu_l[k] + (b_ck * ckl if use_ck else 0.0)
+        if use_drive:                                 # push away from the last choice
+            if last == 1.0:
+                Vr -= kR * tau[k]
+            elif last == -1.0:
+                Vl -= kL * tau[k]
         prr, pll = _softmax_right(Vr, Vl)
         if prr == 0.0:
             prr = REALMIN
@@ -365,6 +390,8 @@ def _belief_kernel(HLs, HRs, aL, aR, beta, b_ck, use_ck, mu1_defined, exact_righ
             if k > 0 and not is_start[k]:
                 mu_l[k] = mu_l[k - 1]
                 mu_r[k] = mu_r[k - 1]
+        if ch == 1 or ch == -1:
+            last = ch
         # ---- choice kernel
         if use_ck:
             if ch == 1:
@@ -411,6 +438,19 @@ def trial_loglik(model, params, c, r, starts=None, reset=False, literal=True, ta
     o = m.opts
     exact = o["exact_right_update"] or not literal
     n = len(c)
+    if o.get("drive"):
+        if tau is None:
+            raise ValueError(f"{m.name} needs tau")
+        tau = np.asarray(tau, float)
+        if o["bilateral"]:
+            HL, HR, aL, aR, beta, b_ck, kL, kR = x
+        else:
+            H, beta, a_ck, b_ck, kap = x
+            HL = HR = H
+            aL = aR = a_ck
+            kL = kR = kap
+        return _belief_kernel(np.full(n, HL), np.full(n, HR), aL, aR, beta, b_ck, True,
+                              o["mu1_defined"], True, c, r, is_start, kL, kR, tau)
     if o.get("vhr"):
         if tau is None:
             raise ValueError(f"{m.name} needs tau")
