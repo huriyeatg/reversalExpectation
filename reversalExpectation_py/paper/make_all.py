@@ -15,10 +15,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import make_fig4_lesion     # noqa: E402
 import make_supp_lesion_controls  # noqa: E402
+import make_explore_lesion_vhr  # noqa: E402
+import make_explore_ck_mechanism  # noqa: E402
 import make_fig_ne_precue   # noqa: E402
 import make_supp_glmhmm     # noqa: E402
 
-SCRIPTS = [make_supp_glmhmm, make_fig_ne_precue, make_fig4_lesion, make_supp_lesion_controls]
+SCRIPTS = [make_supp_glmhmm, make_fig_ne_precue, make_fig4_lesion, make_supp_lesion_controls, make_explore_lesion_vhr, make_explore_ck_mechanism]
 
 if __name__ == "__main__":
     for mod in SCRIPTS:

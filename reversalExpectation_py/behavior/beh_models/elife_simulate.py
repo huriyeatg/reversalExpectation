@@ -92,7 +92,10 @@ def _sim_session(kind, x, forget, use_ck, bilateral, vhr, miss, lrand, seed, fir
             Vl = beta * vl + bck * ckl
             pr = 1.0 / (1.0 + np.exp(Vl - Vr))
         else:                                # belief family (exact Bayes)
-            if vhr:
+            if vhr and bilateral:            # [aL, aR, bL, bR, (akL, akR,) beta, (bck)]
+                beta = x[6] if use_ck else x[4]
+                bck = x[7] if use_ck else 0.0
+            elif vhr:
                 beta = x[2]
                 bck = x[4] if use_ck else 0.0
             elif bilateral:
@@ -147,7 +150,12 @@ def _sim_session(kind, x, forget, use_ck, bilateral, vhr, miss, lrand, seed, fir
                 if forget > 0:
                     vr = (1 - decay) * vr
         if kind == 2 and not np.isnan(ch):
-            if vhr:
+            if vhr and bilateral:
+                HL = 1.0 / (1.0 + np.exp(-(x[0] + x[2] * tau_next)))
+                HR = 1.0 / (1.0 + np.exp(-(x[1] + x[3] * tau_next)))
+                aL = x[4] if use_ck else 0.0
+                aR = x[5] if use_ck else 0.0
+            elif vhr:
                 H = 1.0 / (1.0 + np.exp(-(x[0] + x[1] * tau_next)))
                 HL = HR = H
                 aL = aR = x[3] if use_ck else 0.0

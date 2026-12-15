@@ -108,6 +108,22 @@ MODELS = {
                            "belief",
                            {"ck": True, "bilateral": False, "mu1_defined": False,
                             "exact_right_update": True, "vhr": True}),
+    # --- side-specific variable hazard (lesion analysis): the hazard applied after a
+    # left / right choice is H_side(tau) = sigmoid(a_side + b_side * tau[k+1]);
+    # a_left = a_right and b_left = b_right give belief_vhr / belief_CK_vhr exactly.
+    "belief_vhr_bilateral": Model(
+        "belief_vhr_bilateral", ["a_left", "a_right", "b_left", "b_right", "beta"],
+        [-12, -12, 0, 0, 0], [12, 12, 5, 5, 100], [-2.2, -2.2, 0.1, 0.1, 5], "belief",
+        {"ck": False, "bilateral": True, "mu1_defined": True, "exact_right_update": True,
+         "vhr": True}),
+    "belief_CK_vhr_bilateral": Model(
+        "belief_CK_vhr_bilateral",
+        ["a_left", "a_right", "b_left", "b_right", "alpha_ck_left", "alpha_ck_right",
+         "beta", "beta_ck"],
+        [-12, -12, 0, 0, 0, 0, 0, 0], [12, 12, 5, 5, 1, 1, 100, 100],
+        [-2.2, -2.2, 0.1, 0.1, 0.2, 0.2, 5, 3], "belief",
+        {"ck": True, "bilateral": True, "mu1_defined": False, "exact_right_update": True,
+         "vhr": True}),
     # --- reviewer 3 non-anticipating choice-history agent: repeat the previous
     # choice with p_repeat; otherwise win-stay with p_ws after a reward /
     # lose-shift with p_ls after an omission; otherwise choose at random.
@@ -400,6 +416,16 @@ def trial_loglik(model, params, c, r, starts=None, reset=False, literal=True, ta
             raise ValueError(f"{m.name} needs tau")
         tau = np.asarray(tau, float)
         tau_next = np.r_[tau[1:], tau[-1:]]          # hazard of the step into k+1
+        if o["bilateral"]:                           # side-specific variable hazard
+            HLv = 1.0 / (1.0 + np.exp(-(x[0] + x[2] * tau_next)))
+            HRv = 1.0 / (1.0 + np.exp(-(x[1] + x[3] * tau_next)))
+            if o["ck"]:
+                aL, aR, beta, b_ck = x[4], x[5], x[6], x[7]
+            else:
+                aL = aR = b_ck = 0.0
+                beta = x[4]
+            return _belief_kernel(HLv, HRv, aL, aR, beta, b_ck, o["ck"], o["mu1_defined"],
+                                  True, c, r, is_start)
         H = 1.0 / (1.0 + np.exp(-(x[0] + x[1] * tau_next)))
         beta = x[2]
         aL = aR = x[3] if o["ck"] else 0.0
