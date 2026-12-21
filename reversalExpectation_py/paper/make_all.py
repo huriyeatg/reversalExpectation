@@ -19,10 +19,12 @@ import make_explore_lesion_vhr  # noqa: E402
 import make_explore_ck_mechanism  # noqa: E402
 import make_explore_elapsed_time  # noqa: E402
 import make_explore_clock_models  # noqa: E402
+import make_explore_ne_clock  # noqa: E402
+import make_explore_glmhmm_vs_run  # noqa: E402
 import make_fig_ne_precue   # noqa: E402
 import make_supp_glmhmm     # noqa: E402
 
-SCRIPTS = [make_supp_glmhmm, make_fig_ne_precue, make_fig4_lesion, make_supp_lesion_controls, make_explore_lesion_vhr, make_explore_ck_mechanism, make_explore_elapsed_time, make_explore_clock_models]
+SCRIPTS = [make_supp_glmhmm, make_fig_ne_precue, make_fig4_lesion, make_supp_lesion_controls, make_explore_lesion_vhr, make_explore_ck_mechanism, make_explore_elapsed_time, make_explore_clock_models, make_explore_ne_clock, make_explore_glmhmm_vs_run]
 
 if __name__ == "__main__":
     for mod in SCRIPTS:

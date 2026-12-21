@@ -386,3 +386,112 @@ def check_against_elife():
         b = negloglike(g, True, clock, c, r, [0], False, tau=s1["tau"], clock2=(clock + 1) % 4)
         out[f"nll_diff_clock{clock}"] = abs(a - b)
     return out
+
+
+# ---------------------------------------------------------------------------
+# Trial-by-trial latents (for neural analyses)
+# ---------------------------------------------------------------------------
+@njit(cache=True)
+def _latents(x, c, r, is_start):
+    """Latents known before the choice on each trial, with the same updates as
+    _kernel (exact Bayes, choice kernel, clocks):
+      run    : trials since the mouse's own last switch (0 before the first choice)
+      ckpull : CK(last chosen side) - CK(other side)  (pull towards repeating)
+      flip   : trials since the belief about the better side last flipped
+      belief : mu(right) - mu(left) before the choice (NaN where undefined)"""
+    HL, HR, aL, aR = x[0], x[1], x[2], x[3]
+    n = len(c)
+    run = np.zeros(n)
+    ckpull = np.zeros(n)
+    flip = np.zeros(n)
+    bel = np.full(n, np.nan)
+    ps0, ps1 = 0.1, 0.7
+    pr0 = pr1 = 0.5
+    p0 = p1 = 0.5
+    mu_l = np.full(n + 1, np.nan)
+    mu_r = np.full(n + 1, np.nan)
+    ckr = ckl = 0.0
+    last = 0.0
+    run_start = bflip = 0
+    bsign = 0.0
+    for k in range(n):
+        if is_start[k]:
+            p0, p1 = pr0, pr1
+            ckr = ckl = 0.0
+            mu_l[k] = np.nan
+            mu_r[k] = np.nan
+            last = 0.0
+            run_start = bflip = k
+            bsign = 0.0
+        run[k] = float(k - run_start) if last != 0.0 else 0.0
+        flip[k] = float(k - bflip)
+        if last == 1.0:
+            ckpull[k] = ckr - ckl
+        elif last == -1.0:
+            ckpull[k] = ckl - ckr
+        bel[k] = mu_r[k] - mu_l[k]
+        ch, out = c[k], r[k]
+        if not np.isnan(ch) and not np.isnan(out):
+            if ch == 1:
+                H = HR
+                q0, q1 = 1 - p0, 1 - p1
+                q0 = q0 * (1 - H) + pr0 * H
+                q1 = q1 * (1 - H) + pr1 * H
+                s = q0 + q1
+                q0, q1 = q0 / s, q1 / s
+                p0, p1 = 1 - q0, 1 - q1
+            else:
+                H = HL
+                p0 = p0 * (1 - H) + pr0 * H
+                p1 = p1 * (1 - H) + pr1 * H
+            s = p0 + p1
+            p0, p1 = p0 / s, p1 / s
+            if ch == -1:
+                if out == 1:
+                    p0, p1 = p0 * ps0, p1 * ps1
+                elif out == 0:
+                    p0, p1 = p0 * (1 - ps0), p1 * (1 - ps1)
+                s = p0 + p1
+                p0, p1 = p0 / s, p1 / s
+            else:
+                q0, q1 = 1 - p0, 1 - p1
+                if out == 1:
+                    q0, q1 = q0 * ps0, q1 * ps1
+                elif out == 0:
+                    q0, q1 = q0 * (1 - ps0), q1 * (1 - ps1)
+                s = q0 + q1
+                q0, q1 = q0 / s, q1 / s
+                p0, p1 = 1 - q0, 1 - q1
+                s = p0 + p1
+                p0, p1 = p0 / s, p1 / s
+            mu_l[k + 1] = ps0 * p0 + ps1 * p1
+            mu_r[k + 1] = ps0 * (1 - p0) + ps1 * (1 - p1)
+            d = mu_r[k + 1] - mu_l[k + 1]
+            sg = 1.0 if d > 0 else (-1.0 if d < 0 else 0.0)
+            if sg != 0.0 and sg != bsign:
+                if bsign != 0.0:
+                    bflip = k + 1
+                bsign = sg
+        else:
+            if k > 0 and not is_start[k]:
+                mu_l[k] = mu_l[k - 1]
+                mu_r[k] = mu_r[k - 1]
+        if ch == 1 or ch == -1:
+            if ch != last:
+                run_start = k
+                last = ch
+            if ch == 1:
+                ckr = (1 - aR) * ckr + aR
+                ckl = (1 - aR) * ckl
+            else:
+                ckr = (1 - aL) * ckr
+                ckl = (1 - aL) * ckl + aL
+    return run, ckpull, flip, bel
+
+
+def latents(x, side, c, r):
+    """Latents of one session (dict of arrays, one value per trial)."""
+    c = np.asarray(c, float)
+    run, ckpull, flip, bel = _latents(to_general(x, side), c, np.asarray(r, float),
+                                      reset_mask(len(c), [0], True))
+    return {"run": run, "ckpull": ckpull, "flip": flip, "belief": bel}

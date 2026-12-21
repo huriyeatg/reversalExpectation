@@ -93,6 +93,27 @@ OUT_DIR = ROOT / "data" / "figs" / "neuromodulator-state"
 
 STATE_PRED = ["p_exploit"]                                  # M2 adds
 BELIEF_PRED = ["confidence", "v_chosen", "abs_rpe", "tau"]  # M3 adds
+# Trial-by-trial latents of the history model (belief-CK + run clock,
+# behavior/beh_models/belief_clock.py), used by the precue_clock spec of
+# neuromodulator_state_baseline.py: choice history (run length, choice-kernel
+# pull towards repeating) vs. anticipation (trials since the belief flipped).
+CLOCK_PRED = ["run_length", "ck_pull", "since_belief_flip"]
+CLOCK_PARAMS = ROOT / "analysis" / "belief_clock_neuromod_params.csv"
+_CLOCK_CACHE = {}
+
+
+def load_clock_params():
+    """Pooled history-model parameters of the imaging cohort
+    (belief_clock_neuromod_fit.py), loaded once."""
+    if "x" not in _CLOCK_CACHE:
+        if not CLOCK_PARAMS.exists():
+            raise FileNotFoundError(f"{CLOCK_PARAMS}: run belief_clock_neuromod_fit.py first")
+        g = pd.read_csv(CLOCK_PARAMS).set_index("cohort").loc["all"]
+        _CLOCK_CACHE["x"] = [float(g[k]) for k in ["H", "beta", "alpha_ck", "beta_ck", "kappa"]]
+        sys.path.insert(0, str(ROOT / "behavior" / "beh_models"))
+        import belief_clock
+        _CLOCK_CACHE["bc"] = belief_clock
+    return _CLOCK_CACHE["x"], _CLOCK_CACHE["bc"]
 PVAL = 0.01                    # Wang's threshold
 MIN_CONSEC, MIN_TOTAL = 3, 10  # Wang's modulation criterion
 MIN_TRIALS = 100
@@ -297,9 +318,21 @@ def build_session_design(row, states, vhr_par):
     X2_filtered = np.column_stack([p_filtered])
     X3_precue = np.column_stack([_z(tr["confidence"]), _z(lag1(v_chosen)), _z(lag1(abs_rpe)),
                                  _z(beh["tau"].clip(lower=0).to_numpy())])
+    # history-model latents known at cue onset (CLOCK_PRED): counts on a log
+    # scale (log(1 + trials)), all z-scored within the session
+    xc, bc = load_clock_params()
+    lat = bc.latents(xc, False, beh["choice"].to_numpy(float), beh["rewarded"].to_numpy(float))
+    X3_clock = np.column_stack([_z(np.log1p(lat["run"])), _z(lat["ckpull"]),
+                                _z(np.log1p(lat["flip"]))])
+    for i, j, nm in [(0, 1, "run_ck"), (0, 2, "run_flip"), (1, 2, "ck_flip")]:
+        ok = np.isfinite(X3_clock[:, i]) & np.isfinite(X3_clock[:, j])
+        out[f"corr_{nm}"] = float(np.corrcoef(X3_clock[ok, i], X3_clock[ok, j])[0, 1]) if ok.sum() > 10 else np.nan
+    for j, nm in enumerate(CLOCK_PRED):
+        ok = np.isfinite(p_exploit) & np.isfinite(X3_clock[:, j])
+        out[f"corr_state_{nm}"] = float(np.corrcoef(p_exploit[ok], X3_clock[ok, j])[0, 1]) if ok.sum() > 10 else np.nan
     return out, {"Y": Y, "centers": centers, "X1": X1, "X2": X2, "X3": X3,
                  "X1_precue": X1_precue, "X2_filtered": X2_filtered,
-                 "X3_precue": X3_precue, "n_tr": len(beh), "ses": ses}
+                 "X3_precue": X3_precue, "X3_clock": X3_clock, "n_tr": len(beh), "ses": ses}
 
 
 def process_session(row, states, vhr_par):

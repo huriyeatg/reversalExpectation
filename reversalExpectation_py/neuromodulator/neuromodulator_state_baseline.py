@@ -81,12 +81,25 @@ OUT_DIR = ROOT / "data" / "figs" / "neuromodulator-state-baseline"
 #                    cumulative reward up to n-1) + predicted state + belief
 #                    latents known at cue onset (confidence, tau, v_chosen and
 #                    |RPE| of trial n-1). Only meaningful for the pre_cue window.
+#   precue_clock   : same history-only base and predicted state; the third block
+#                    is the history model's latents (CLOCK_PRED): run length and
+#                    choice-kernel pull (choice history) and trials since the
+#                    belief flipped (anticipation). Separates history from
+#                    anticipation in the pre-cue signal.
 SPECS = {"wang_filtered": ("X1", "X2_filtered", "X3"),
          "wang_predicted": ("X1", "X2", "X3"),
-         "precue": ("X1_precue", "X2", "X3_precue")}
+         "precue": ("X1_precue", "X2", "X3_precue"),
+         "precue_clock": ("X1_precue", "X2", "X3_clock")}
 SPEC_WINDOWS = {"wang_filtered": ["pre_cue", "post_cue"],
                 "wang_predicted": ["pre_cue"],
-                "precue": ["pre_cue"]}
+                "precue": ["pre_cue"],
+                "precue_clock": ["pre_cue"]}
+
+
+def spec_names(reg, spec):
+    """Names of the added predictors (state + third block) of one spec."""
+    third = reg.CLOCK_PRED if spec == "precue_clock" else reg.BELIEF_PRED
+    return reg.STATE_PRED + third
 
 
 # ---------------------------------------------------------------------------
@@ -321,7 +334,7 @@ def main():
                 # stable seed per session, same rule as the per-bin analysis, so
                 # every spec sees the same circular shifts
                 rng = np.random.default_rng(zlib.crc32(design["ses"].encode("utf-8")))
-                st = session_stats(design, names, rng, spec, SPEC_WINDOWS[spec])
+                st = session_stats(design, spec_names(reg, spec), rng, spec, SPEC_WINDOWS[spec])
                 for w, d in st.items():
                     records.append({"spec": spec, "session": design["ses"],
                                     "animal": out["animal"], "cohort": out["cohort"],
@@ -340,6 +353,7 @@ def main():
     all_res = []
     for spec in args.specs:
         recs = [r for r in records if r["spec"] == spec]
+        stat_names = spec_names(reg, spec) + ["F_state", "F_belief"]
         out_dir = out_root / spec
         out_dir.mkdir(parents=True, exist_ok=True)
         # per-session real values, for inspection
